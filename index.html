@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cortex XSIAM – Parsing Architecture Deep-Dive</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;700;800&family=Inter:wght@300;400;500;600&display=swap');
+
+  :root {
+    --bg: #0a0d14;
+    --surface: #111520;
+    --surface2: #161c2d;
+    --border: #1e2840;
+    --accent: #00c8ff;
+    --accent2: #ff6b35;
+    --accent3: #7c3aed;
+    --accent4: #10b981;
+    --text: #e2e8f0;
+    --text-muted: #64748b;
+    --text-dim: #94a3b8;
+    --code-bg: #0d1117;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    font-size: 15px;
+  }
+
+  /* HERO */
+  .hero {
+    background: linear-gradient(135deg, #0a0d14 0%, #0f1729 50%, #0a1628 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 60px 40px 50px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: -80px; right: -80px;
+    width: 400px; height: 400px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(0,200,255,0.06) 0%, transparent 70%);
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    bottom: -60px; left: 20%;
+    width: 300px; height: 300px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(124,58,237,0.05) 0%, transparent 70%);
+  }
+  .hero-badge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: rgba(0,200,255,0.08);
+    border: 1px solid rgba(0,200,255,0.2);
+    padding: 4px 12px;
+    border-radius: 3px;
+    margin-bottom: 20px;
+  }
+  .hero h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(28px, 4vw, 46px);
+    font-weight: 800;
+    line-height: 1.15;
+    color: #fff;
+    margin-bottom: 12px;
+  }
+  .hero h1 span { color: var(--accent); }
+  .hero-sub {
+    font-size: 16px;
+    color: var(--text-dim);
+    max-width: 680px;
+    margin-bottom: 28px;
+  }
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+  .meta-pill {
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .meta-pill::before { content: '▸'; color: var(--accent); }
+
+  /* NAV */
+  .toc {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 40px;
+    display: flex;
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .toc::-webkit-scrollbar { display: none; }
+  .toc a {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    text-decoration: none;
+    padding: 14px 16px;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+  .toc a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* LAYOUT */
+  .container { max-width: 1100px; margin: 0 auto; padding: 50px 40px; }
+
+  /* SECTIONS */
+  .section { margin-bottom: 70px; }
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 28px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    background: rgba(0,200,255,0.08);
+    border: 1px solid rgba(0,200,255,0.2);
+    padding: 3px 8px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .section-header h2 {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: #fff;
+  }
+  h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--accent);
+    margin: 28px 0 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  p { margin-bottom: 14px; color: var(--text-dim); }
+  strong { color: var(--text); }
+
+  /* CODE BLOCKS */
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 20px 22px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: #cdd6f4;
+  }
+  code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    background: rgba(0,200,255,0.07);
+    color: var(--accent);
+    padding: 1px 6px;
+    border-radius: 3px;
+  }
+  pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+
+  /* CALLOUTS */
+  .callout {
+    border-radius: 6px;
+    padding: 16px 20px;
+    margin: 18px 0;
+    border-left: 3px solid;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .callout-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+  .callout-info { background: rgba(0,200,255,0.06); border-color: var(--accent); }
+  .callout-warn { background: rgba(245,158,11,0.06); border-color: var(--warn); }
+  .callout-danger { background: rgba(239,68,68,0.06); border-color: var(--danger); }
+  .callout-success { background: rgba(16,185,129,0.06); border-color: var(--accent4); }
+  .callout p { margin: 0; }
+
+  /* TABLES */
+  .table-wrap { overflow-x: auto; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  thead tr { background: rgba(0,200,255,0.06); }
+  th {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--accent);
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 11px 16px;
+    border-bottom: 1px solid rgba(30,40,64,0.6);
+    color: var(--text-dim);
+    vertical-align: top;
+  }
+  tr:hover td { background: rgba(255,255,255,0.015); }
+  td strong { color: var(--text); }
+  td .tag-yes { color: var(--accent4); font-weight: 700; }
+  td .tag-no { color: var(--danger); font-weight: 700; }
+  td .tag-opt { color: var(--warn); font-weight: 700; }
+
+  /* ARCHITECTURE DIAGRAMS */
+  .arch {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 28px 24px;
+    margin: 20px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.8;
+    color: #7dd3fc;
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  /* STAGE CARDS */
+  .stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin: 20px 0; }
+  .stage-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .stage-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+  }
+  .stage-card.warn::before { background: var(--warn); }
+  .stage-card.success::before { background: var(--accent4); }
+  .stage-card.purple::before { background: var(--accent3); }
+  .stage-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .stage-card h4 {
+    font-family: 'Syne', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 8px;
+  }
+  .stage-card p { font-size: 13px; color: var(--text-muted); margin: 0; }
+
+  /* Q&A */
+  .qa-item {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .qa-q {
+    padding: 16px 20px;
+    font-weight: 600;
+    color: var(--text);
+    font-size: 14px;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .qa-q::before {
+    content: 'Q';
+    background: var(--accent);
+    color: #000;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .qa-a {
+    padding: 14px 20px 16px 52px;
+    background: rgba(0,200,255,0.03);
+    border-top: 1px solid var(--border);
+    font-size: 13.5px;
+    color: var(--text-dim);
+  }
+
+  /* QUIZ */
+  .quiz-item {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+  }
+  .quiz-q { font-weight: 600; color: var(--text); margin-bottom: 10px; font-size: 14px; }
+  .quiz-q span {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    margin-right: 8px;
+  }
+  .quiz-a {
+    font-size: 13.5px;
+    color: var(--accent4);
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+  }
+  .quiz-a::before { content: '✓ '; font-weight: 700; }
+
+  /* PILL LABELS */
+  .pill {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 3px;
+    margin-right: 4px;
+    text-transform: uppercase;
+  }
+  .pill-blue { background: rgba(0,200,255,0.1); color: var(--accent); border: 1px solid rgba(0,200,255,0.2); }
+  .pill-green { background: rgba(16,185,129,0.1); color: var(--accent4); border: 1px solid rgba(16,185,129,0.2); }
+  .pill-orange { background: rgba(255,107,53,0.1); color: var(--accent2); border: 1px solid rgba(255,107,53,0.2); }
+  .pill-red { background: rgba(239,68,68,0.1); color: var(--danger); border: 1px solid rgba(239,68,68,0.2); }
+
+  /* SUMMARY CARDS */
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin: 20px 0; }
+  .summary-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+  }
+  .summary-card h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+  .summary-card p { font-size: 13px; color: var(--text-muted); margin: 0; }
+
+  /* FOOTER */
+  footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 30px 40px;
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  /* SYNTAX HIGHLIGHT HELPERS */
+  .kw { color: #c792ea; }
+  .str { color: #c3e88d; }
+  .cmt { color: #546e7a; font-style: italic; }
+  .fn { color: #82aaff; }
+  .val { color: #f78c6c; }
+  .field { color: #89ddff; }
+  .op { color: #89ddff; }
+
+  ul { padding-left: 20px; color: var(--text-muted); }
+  li { margin-bottom: 5px; font-size: 14px; }
+  li strong { color: var(--text); }
+
+  @media (max-width: 700px) {
+    .hero, .container { padding-left: 20px; padding-right: 20px; }
+    .toc { padding: 0 20px; }
+    .stages { grid-template-columns: 1fr; }
+    .summary-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HERO -->
+<div class="hero">
+  <div class="hero-badge">Parsing Session - By Mahesh Harane</div>
+  <h1>Cortex XSIAM<br><span>Parsing Architecture</span> & Workflow</h1>
+  <p class="hero-sub">A complete architect-level training session covering the end-to-end parsing pipeline — from raw log ingestion through XDM normalization, enrichment, and correlation.</p>
+  <div class="hero-meta">
+    <div class="meta-pill">Security Engineers</div>
+    <div class="meta-pill">SIEM Engineers</div>
+    <div class="meta-pill">Detection Engineers</div>
+    <div class="meta-pill">SOC Architects</div>
+    <div class="meta-pill">MSSP Engineers</div>
+  </div>
+</div>
+
+<!-- TOC NAV -->
+<nav class="toc">
+  <a href="#intro">Introduction</a>
+  <a href="#pipeline">Pipeline</a>
+  <a href="#where">Where Parsing Happens</a>
+  <a href="#broker">Broker VM</a>
+  <a href="#native">Native Parsers</a>
+  <a href="#custom">Custom Parsing</a>
+  <a href="#stages">Parsing Stages</a>
+  <a href="#datasets">Datasets</a>
+  <a href="#xdm">XDM</a>
+  <a href="#examples">Log Examples</a>
+  <a href="#troubleshooting">Troubleshooting</a>
+  <a href="#bestpractices">Best Practices</a>
+  <a href="#comparison">SIEM Comparison</a>
+  <a href="#interview">Interview Q&A</a>
+  <a href="#quiz">Quiz</a>
+  <a href="#summary">Summary</a>
+</nav>
+
+<div class="container">
+
+<!-- =====================================================================
+     SECTION 1: INTRODUCTION
+===================================================================== -->
+<div class="section" id="intro">
+  <div class="section-header">
+    <span class="section-num">01</span>
+    <h2>Introduction to Parsing in XSIAM</h2>
+  </div>
+
+  <p><strong>Parsing</strong> is the process of transforming unstructured or semi-structured raw log data into structured, queryable fields. In Cortex XSIAM, parsing is the foundational layer that makes detection, hunting, correlation, and analytics possible.</p>
+
+  <div class="callout callout-info">
+    <div class="callout-icon">💡</div>
+    <p>Without parsing, your SIEM is a log archive. With parsing, it becomes an intelligence engine. Every correlation rule, every dashboard widget, every ML detection — all depend on properly parsed and normalized data.</p>
+  </div>
+
+  <h3>The Data Hierarchy</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Layer</th><th>Definition</th><th>Example</th><th>Queryable?</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Raw Log</strong></td><td>Unprocessed byte stream from the source</td><td><code>1,2024-01-15,traffic,vsys1,10.0.0.1,8.8.8.8,,,allow,...</code></td><td><span class="tag-no">Limited</span></td></tr>
+        <tr><td><strong>Parsed Fields</strong></td><td>Vendor-specific fields extracted from raw log</td><td><code>src_ip=10.0.0.1, dst_ip=8.8.8.8, action=allow</code></td><td><span class="tag-yes">Yes</span></td></tr>
+        <tr><td><strong>Normalized Fields</strong></td><td>Vendor fields mapped to a consistent schema</td><td><code>source.ip, destination.ip, event.outcome</code></td><td><span class="tag-yes">Yes</span></td></tr>
+        <tr><td><strong>XDM Fields</strong></td><td>XSIAM Extended Data Model — unified cross-vendor schema</td><td><code>xdm.source.ipv4, xdm.target.ipv4, xdm.event.outcome</code></td><td><span class="tag-yes">Yes</span></td></tr>
+        <tr><td><strong>Enriched Data</strong></td><td>XDM data augmented with geo-IP, threat intel, user context</td><td><code>xdm.source.geo.country="Russia", xdm.source.host.risk_score=87</code></td><td><span class="tag-yes">Yes</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Why Parsing Drives Everything</h3>
+  <ul>
+    <li><strong>Correlation Rules</strong> — query <code>xdm.source.ipv4</code>, not <code>src</code> or <code>c-ip</code> or <code>sourceAddress</code></li>
+    <li><strong>Analytics Alerts (UEBA)</strong> — behavioral baselines are built on normalized XDM identity and activity fields</li>
+    <li><strong>Dashboards</strong> — visualizations require consistent field names across vendors</li>
+    <li><strong>Threat Hunting</strong> — XQL queries work universally only when data is normalized</li>
+    <li><strong>Incident Creation</strong> — incident enrichment pulls from XDM context fields</li>
+  </ul>
+</div>
+
+<!-- =====================================================================
+     SECTION 2: END-TO-END PIPELINE
+===================================================================== -->
+<div class="section" id="pipeline">
+  <div class="section-header">
+    <span class="section-num">02</span>
+    <h2>End-to-End Log Ingestion Pipeline</h2>
+  </div>
+
+  <div class="arch">
+┌─────────────────────────────────────────────────────────────────────────────────────┐
+│                     CORTEX XSIAM – COMPLETE LOG INGESTION PIPELINE                  │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+
+  ┌──────────────┐     ┌──────────────────────────────┐     ┌────────────────────────┐
+  │  LOG SOURCES │     │        COLLECTION LAYER       │     │    CORTEX CLOUD        │
+  │              │     │                               │     │                        │
+  │ ● Firewall   │────▶│  Syslog / API / Agent /       │     │  ┌──────────────────┐ │
+  │ ● Endpoint   │     │  HTTPS Collector               │────▶│  │ RAW LOG STORAGE  │ │
+  │ ● Cloud SaaS │     │                               │     │  │ (Cortex Data     │ │
+  │ ● Identity   │     │  ┌─────────────────────────┐  │     │  │  Lake - Raw)     │ │
+  │ ● Email Sec  │     │  │      BROKER VM          │  │     │  └────────┬─────────┘ │
+  │ ● Web Proxy  │     │  │  ● COLLECT rules (opt.) │  │     │           │            │
+  └──────────────┘     │  │  ● Compression          │  │     │  ┌────────▼─────────┐ │
+                       │  │  ● TLS Encryption       │  │     │  │  PARSING ENGINE  │ │◀── YOU ARE HERE
+                       │  │  ● Forwarding ONLY      │  │     │  │  (Cloud Pipeline)│ │
+                       │  │  ● No field extraction  │  │     │  │  ● INGEST Rules  │ │
+                       │  └─────────────────────────┘  │     │  │  ● XQL Transform │ │
+                       └──────────────────────────────┘     │  └────────┬─────────┘ │
+                                                             │           │            │
+                                                             │  ┌────────▼─────────┐ │
+                                                             │  │  DATA MODEL RULES│ │
+                                                             │  │  ● MODEL sections │ │
+                                                             │  │  ● XDM Mapping   │ │
+                                                             │  └────────┬─────────┘ │
+                                                             │           │            │
+                                                             │  ┌────────▼─────────┐ │
+                                                             │  │   ENRICHMENT     │ │
+                                                             │  │  ● Geo-IP        │ │
+                                                             │  │  ● Threat Intel  │ │
+                                                             │  │  ● User Context  │ │
+                                                             │  └────────┬─────────┘ │
+                                                             │           │            │
+                                                             │  ┌────────▼─────────┐ │
+                                                             │  │INDEXED STORAGE   │ │
+                                                             │  │  Queryable via   │ │
+                                                             │  │  XQL Search      │ │
+                                                             │  └────────┬─────────┘ │
+                                                             │           │            │
+                                                             │  ┌────────▼─────────┐ │
+                                                             │  │  CORRELATION /   │ │
+                                                             │  │  ANALYTICS /     │ │
+                                                             │  │  DETECTION       │ │
+                                                             │  └────────┬─────────┘ │
+                                                             │           │            │
+                                                             │  ┌────────▼─────────┐ │
+                                                             │  │ ALERT → INCIDENT │ │
+                                                             │  └──────────────────┘ │
+                                                             └────────────────────────┘</div>
+
+  <div class="callout callout-warn">
+    <div class="callout-icon">⚠️</div>
+    <p><strong>Critical Architect Point:</strong> Parsing does NOT happen on the log source, and it does NOT happen on the Broker VM. Parsing happens exclusively in the Cortex Cloud Data Pipeline — after raw logs are received into the cloud — and before indexing and correlation.</p>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 3: WHERE PARSING HAPPENS
+===================================================================== -->
+<div class="section" id="where">
+  <div class="section-header">
+    <span class="section-num">03</span>
+    <h2>Where Parsing Happens — Architecture Truth</h2>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Location</th><th>Parsing?</th><th>Field Extraction?</th><th>XDM Mapping?</th><th>What it does do</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Log Source</strong></td><td><span class="tag-no">NO</span></td><td><span class="tag-no">NO</span></td><td><span class="tag-no">NO</span></td><td>Generates and emits logs</td></tr>
+        <tr><td><strong>Broker VM</strong></td><td><span class="tag-no">NO</span></td><td><span class="tag-no">NO</span></td><td><span class="tag-no">NO</span></td><td>Collects, optionally filters (COLLECT), compresses, encrypts, forwards</td></tr>
+        <tr><td><strong>Cortex Cloud Pipeline</strong></td><td><span class="tag-yes">YES ✓</span></td><td><span class="tag-yes">YES ✓</span></td><td><span class="tag-yes">YES ✓</span></td><td>Full parsing, transformation, modeling, enrichment, indexing</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>The Broker VM does support an optional <code>[COLLECT]</code> rule section that can <strong>filter and drop</strong> logs before they are forwarded — reducing bandwidth and ingestion costs. However, this is pre-ingestion data reduction, not parsing. The Broker VM never extracts XDM fields or executes INGEST/MODEL rules.</p>
+</div>
+
+<!-- =====================================================================
+     SECTION 4: BROKER VM ROLE
+===================================================================== -->
+<div class="section" id="broker">
+  <div class="section-header">
+    <span class="section-num">04</span>
+    <h2>Role of the Broker VM</h2>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Capability</th><th>Broker VM</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Receive Syslog / SNMP / HTTPS</td><td><span class="tag-yes">YES</span></td><td>Multiple applets for different protocols</td></tr>
+        <tr><td>Compress data</td><td><span class="tag-yes">YES</span></td><td>Reduces WAN bandwidth</td></tr>
+        <tr><td>TLS encryption to cloud</td><td><span class="tag-yes">YES</span></td><td>Secure transport always enforced</td></tr>
+        <tr><td>COLLECT rules (pre-filter)</td><td><span class="tag-opt">OPTIONAL</span></td><td>Drop unwanted logs before forwarding; requires 8-core, 8GB RAM minimum</td></tr>
+        <tr><td>Field extraction (parsing)</td><td><span class="tag-no">NO</span></td><td>Raw bytes only are forwarded</td></tr>
+        <tr><td>XDM normalization</td><td><span class="tag-no">NO</span></td><td>Cloud-only</td></tr>
+        <tr><td>Execute INGEST rules</td><td><span class="tag-no">NO</span></td><td>Cloud-only</td></tr>
+        <tr><td>Execute MODEL rules</td><td><span class="tag-no">NO</span></td><td>Cloud-only</td></tr>
+        <tr><td>Enrichment</td><td><span class="tag-no">NO</span></td><td>Cloud-only</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>COLLECT Rule — What it CAN do at Broker VM</h3>
+  <pre><span class="cmt">-- Filter Apache logs to only forward WebApp source logs</span>
+<span class="kw">[COLLECT</span>:<span class="field">vendor</span>=<span class="str">"Apache"</span>, <span class="field">product</span>=<span class="str">"ApacheServer"</span>, 
+         <span class="field">target_brokers</span>=(bvm1, bvm2), <span class="field">no_hit</span>=drop<span class="kw">]</span>
+<span class="fn">alter</span> source_log = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.source"</span>)
+| <span class="fn">filter</span> source_log = <span class="str">"WebApp-Logs"</span>
+| <span class="fn">fields</span> source_log, _raw_log;</pre>
+
+  <div class="callout callout-warn">
+    <div class="callout-icon">⚠️</div>
+    <p>Avoid using <code>alter</code> and <code>fields</code> stages in COLLECT rules for vendors with Normalized Log Visibility (Analytics-enabled) — this can disrupt the Analytics Engine. Use COLLECT rules primarily for <code>filter</code>/<code>drop</code> operations. Max throughput: 10K EPS per core on the Broker VM.</p>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 5: NATIVE PARSERS
+===================================================================== -->
+<div class="section" id="native">
+  <div class="section-header">
+    <span class="section-num">05</span>
+    <h2>Native Parsers in XSIAM</h2>
+  </div>
+
+  <p>Cortex XSIAM ships with a rich library of vendor-built parsers delivered as <strong>Content Packs</strong> from the Marketplace. These parsers are maintained by Palo Alto Networks and updated via Content Pack releases.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Vendor / Product</th><th>Dataset Name</th><th>Format</th><th>XDM Mapped?</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Palo Alto NGFW</strong></td><td><code>panw_ngfw_raw</code></td><td>CSV syslog</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>Microsoft 365</strong></td><td><code>msft_o365_raw</code></td><td>JSON (API)</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>Proofpoint TRAP</strong></td><td><code>proofpoint_trap_raw</code></td><td>JSON (API)</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>AWS CloudTrail</strong></td><td><code>aws_cloudtrail_raw</code></td><td>JSON</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>Okta</strong></td><td><code>okta_okta_raw</code></td><td>JSON (API)</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>CrowdStrike</strong></td><td><code>crowdstrike_falcon_raw</code></td><td>JSON</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>Zscaler NSS</strong></td><td><code>zscaler_nss_raw</code></td><td>Syslog/JSON</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>Check Point FW</strong></td><td><code>checkpoint_fw_raw</code></td><td>CEF/Syslog</td><td><span class="tag-yes">YES</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-icon">✅</div>
+    <p><strong>Best Practice:</strong> Always check the Marketplace for a native Content Pack before writing a custom parser. Native parsers receive automatic updates and are validated by Palo Alto Networks. Custom parsers override default rules and will NOT receive Marketplace updates for that data model mapping.</p>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 6: CUSTOM PARSING
+===================================================================== -->
+<div class="section" id="custom">
+  <div class="section-header">
+    <span class="section-num">06</span>
+    <h2>Custom Parsing in XSIAM</h2>
+  </div>
+
+  <p>Custom parsers are required when: an unsupported vendor is integrated, the default parser doesn't extract a required field, or business logic demands custom field mapping.</p>
+
+  <h3>Parsing Rules File Anatomy</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Section</th><th>Mandatory?</th><th>Runs Where?</th><th>Purpose</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>[COLLECT]</code></td><td><span class="tag-opt">Optional</span></td><td>Broker VM</td><td>Pre-filter/drop logs before cloud forwarding</td></tr>
+        <tr><td><code>[CONST]</code></td><td><span class="tag-opt">Optional</span></td><td>Cloud (compile-time)</td><td>Reusable string/integer constants</td></tr>
+        <tr><td><code>[RULE:name]</code></td><td><span class="tag-opt">Optional</span></td><td>Cloud</td><td>Named XQL logic blocks, reusable via <code>call</code></td></tr>
+        <tr><td><code>[EXTEND:name]</code></td><td><span class="tag-opt">Optional</span></td><td>Cloud</td><td>Chain logic onto an existing default RULE without overriding it</td></tr>
+        <tr><td><code>[INGEST]</code></td><td><span class="tag-yes">Mandatory</span></td><td>Cloud</td><td>Defines target dataset, vendor/product binding, transformation logic</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><span class="cmt">-- CONST: reusable values</span>
+<span class="kw">[CONST]</span>
+DEFAULT_DEVICE = <span class="str">"fw-core-01"</span>;
+MAX_AGE = 3600;
+
+<span class="cmt">-- RULE: reusable XQL block</span>
+<span class="kw">[RULE:</span>extract_base_fields<span class="kw">]</span>
+<span class="fn">alter</span> src_ip    = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.src"</span>)
+| <span class="fn">alter</span> dst_ip    = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.dst"</span>)
+| <span class="fn">alter</span> action    = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.action"</span>)
+| <span class="fn">alter</span> log_time  = <span class="fn">parse_timestamp</span>(<span class="str">"%Y-%m-%dT%H:%M:%SZ"</span>,
+                    <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.time"</span>));
+
+<span class="cmt">-- INGEST: mandatory — defines the dataset and transformation</span>
+<span class="kw">[INGEST:</span><span class="field">vendor</span>=<span class="str">"acme"</span>, <span class="field">product</span>=<span class="str">"webproxy"</span>,
+        <span class="field">target_dataset</span>=<span class="str">"acme_webproxy_raw"</span>, <span class="field">no_hit</span>=keep<span class="kw">]</span>
+<span class="fn">call</span> extract_base_fields
+| <span class="fn">filter</span> action != <span class="str">"health_check"</span>
+| <span class="fn">drop</span> src_ip = <span class="str">"127.0.0.1"</span>;</pre>
+
+  <h3>Data Model Rules — XDM Mapping</h3>
+  <pre><span class="cmt">-- MODEL: maps dataset fields to XDM schema</span>
+<span class="kw">[MODEL:</span><span class="field">dataset</span>=<span class="str">"acme_webproxy_raw"</span><span class="kw">]</span>
+<span class="fn">alter</span> <span class="field">xdm.source.ipv4</span>          = src_ip
+| <span class="fn">alter</span> <span class="field">xdm.target.ipv4</span>         = dst_ip
+| <span class="fn">alter</span> <span class="field">xdm.event.outcome</span>       = <span class="fn">if</span>(action = <span class="str">"allow"</span>, <span class="str">"SUCCESS"</span>, <span class="str">"FAILED"</span>)
+| <span class="fn">alter</span> <span class="field">xdm.event.type</span>          = <span class="str">"NETWORK"</span>
+| <span class="fn">alter</span> <span class="field">xdm.source.user.username</span> = username;</pre>
+</div>
+
+<!-- =====================================================================
+     SECTION 7: PARSING STAGES
+===================================================================== -->
+<div class="section" id="stages">
+  <div class="section-header">
+    <span class="section-num">07</span>
+    <h2>Parsing Stages in Detail</h2>
+  </div>
+
+  <div class="stages">
+    <div class="stage-card">
+      <div class="stage-num">STAGE 01</div>
+      <h4>Raw Log Reception</h4>
+      <p>Raw bytes arrive from Broker VM or direct API. Stored verbatim in <code>_raw_log</code> field. No processing yet. Every vendor/product creates its own <code>&lt;vendor&gt;_&lt;product&gt;_raw</code> dataset automatically.</p>
+    </div>
+    <div class="stage-card">
+      <div class="stage-num">STAGE 02</div>
+      <h4>Dataset Identification</h4>
+      <p>The pipeline identifies vendor and product from the log metadata (set during collection configuration). This determines which INGEST rules apply. Mis-identified logs end up in wrong datasets.</p>
+    </div>
+    <div class="stage-card warn">
+      <div class="stage-num">STAGE 03</div>
+      <h4>COLLECT Pre-Filter (Broker VM)</h4>
+      <p>If COLLECT rules are defined and deployed to specific Broker VMs, they run here — before cloud ingestion. Logs failing COLLECT rules with <code>no_hit=drop</code> never reach the cloud.</p>
+    </div>
+    <div class="stage-card">
+      <div class="stage-num">STAGE 04</div>
+      <h4>INGEST Rule Execution</h4>
+      <p>All INGEST rules for the detected vendor/product are evaluated <strong>independently</strong>. Each rule that matches can produce 0 or more output rows. Rules are NOT firewall-style — they don't stop at first match.</p>
+    </div>
+    <div class="stage-card">
+      <div class="stage-num">STAGE 05</div>
+      <h4>Field Extraction & Transformation</h4>
+      <p>XQL stages within INGEST rules execute: <code>alter</code>, <code>filter</code>, <code>fields</code>, <code>drop</code>, <code>join</code>, <code>iploc</code>, <code>arrayexpand</code>. JSON/regex/KV parsing happens here.</p>
+    </div>
+    <div class="stage-card">
+      <div class="stage-num">STAGE 06</div>
+      <h4>Data Type Conversion</h4>
+      <p>Fields are cast to correct types: <code>to_integer()</code>, <code>to_boolean()</code>, <code>parse_timestamp()</code>. Type mismatches here cause Runtime Errors logged to <code>parsing_rules_errors</code>.</p>
+    </div>
+    <div class="stage-card success">
+      <div class="stage-num">STAGE 07</div>
+      <h4>No-Hit Policy Evaluation</h4>
+      <p>If no INGEST rule produced output for a log: <code>no_hit=keep</code> stores the raw log with all fields NULL except <code>_raw_log</code>. <code>no_hit=drop</code> discards it entirely. Logs dropped by <code>drop</code> stage also fall here.</p>
+    </div>
+    <div class="stage-card purple">
+      <div class="stage-num">STAGE 08</div>
+      <h4>Data Model (XDM) Mapping</h4>
+      <p>MODEL rules execute, mapping extracted fields to <code>xdm.*</code> fields using XQLm syntax. Only <code>alter</code> and <code>filter</code> stages are permitted in MODEL sections.</p>
+    </div>
+    <div class="stage-card success">
+      <div class="stage-num">STAGE 09</div>
+      <h4>Enrichment</h4>
+      <p>Automatic augmentation: geo-IP for <code>xdm.source.ipv4</code>/<code>xdm.target.ipv4</code>, user normalization, DSS context. Enterprise Plus feature. Calculated at ingestion and saved — not re-calculated at query time.</p>
+    </div>
+    <div class="stage-card">
+      <div class="stage-num">STAGE 10</div>
+      <h4>Indexing & Storage</h4>
+      <p>Fully processed records are indexed in Cortex Data Lake. Now queryable via XQL. Raw dataset and modeled XDM data are both stored. Correlation and analytics engines operate on this indexed data.</p>
+    </div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 8: DATASETS
+===================================================================== -->
+<div class="section" id="datasets">
+  <div class="section-header">
+    <span class="section-num">08</span>
+    <h2>Datasets in XSIAM</h2>
+  </div>
+
+  <p>A <strong>dataset</strong> is XSIAM's logical storage container — equivalent to a table in a database. Every vendor/product combination has a dedicated raw dataset, and custom INGEST rules write to named target datasets.</p>
+
+  <h3>Dataset Naming Conventions</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Dataset Type</th><th>Format</th><th>Example</th><th>Content</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Raw Dataset</strong></td><td><code>&lt;vendor&gt;_&lt;product&gt;_raw</code></td><td><code>panw_ngfw_raw</code></td><td>All raw logs (parsed + unparsed), retained regardless</td></tr>
+        <tr><td><strong>Custom Target Dataset</strong></td><td>User-defined in INGEST</td><td><code>acme_webproxy_events</code></td><td>Only logs matching INGEST rule output</td></tr>
+        <tr><td><strong>XDM Dataset</strong></td><td>Derived from MODEL rules</td><td><code>xdm.network.*</code></td><td>Normalized data accessible via XDM queries</td></tr>
+        <tr><td><strong>Error Dataset</strong></td><td>System-managed</td><td><code>parsing_rules_errors</code></td><td>All compilation, format, and runtime parsing errors</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout callout-info">
+    <div class="callout-icon">💡</div>
+    <p>The <code>&lt;vendor&gt;_&lt;product&gt;_raw</code> dataset always exists and always retains all raw logs — even logs dropped by INGEST rules. This is your forensic fallback. You can override raw dataset behavior by explicitly targeting it in an INGEST section.</p>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 9–11: XDM
+===================================================================== -->
+<div class="section" id="xdm">
+  <div class="section-header">
+    <span class="section-num">09–11</span>
+    <h2>Transformation Rules, Modeling Rules & XDM</h2>
+  </div>
+
+  <h3>Transformation (INGEST) vs Modeling (MODEL) — Key Differences</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Dimension</th><th>Transformation (INGEST)</th><th>Modeling (DATA MODEL)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Purpose</strong></td><td>Extract and clean vendor-specific fields</td><td>Normalize to XDM universal schema</td></tr>
+        <tr><td><strong>Input</strong></td><td><code>_raw_log</code> (raw bytes)</td><td>Fields in a named dataset</td></tr>
+        <tr><td><strong>Output</strong></td><td>Rows in target dataset</td><td>XDM-mapped records</td></tr>
+        <tr><td><strong>Permitted Stages</strong></td><td>alter, filter, fields, drop, join, iploc, arrayexpand, arrayfilter, arraycreate, arraymerge, object_create, tag</td><td>alter, filter, call (XQLm only)</td></tr>
+        <tr><td><strong>Section Type</strong></td><td><code>[INGEST]</code></td><td><code>[MODEL]</code></td></tr>
+        <tr><td><strong>Mandatory?</strong></td><td>YES — no INGEST = no parsing</td><td>YES per dataset for XDM access</td></tr>
+        <tr><td><strong>Field References</strong></td><td>Vendor-native names (<code>src</code>, <code>c-ip</code>)</td><td>XDM dot-notation (<code>xdm.source.ipv4</code>)</td></tr>
+        <tr><td><strong>Multiple rules?</strong></td><td>YES — separated by <code>;</code>, evaluated independently</td><td>YES — one MODEL section per dataset</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Common XDM Fields Reference</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>XDM Field</th><th>Type</th><th>Description</th><th>Example Values</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>xdm.event.type</code></td><td>ENUM</td><td>Category of event</td><td>NETWORK, AUTH, FILE, PROCESS</td></tr>
+        <tr><td><code>xdm.event.outcome</code></td><td>ENUM</td><td>Result of the event</td><td>SUCCESS, FAILED, UNKNOWN</td></tr>
+        <tr><td><code>xdm.event.operation_sub_type</code></td><td>String</td><td>Specific action</td><td>LOGIN, LOGOFF, READ, WRITE</td></tr>
+        <tr><td><code>xdm.source.ipv4</code></td><td>IP</td><td>Source IPv4 address</td><td>10.0.0.1</td></tr>
+        <tr><td><code>xdm.source.ipv6</code></td><td>IP</td><td>Source IPv6 address</td><td>2001:db8::1</td></tr>
+        <tr><td><code>xdm.source.port</code></td><td>Integer</td><td>Source port</td><td>54321</td></tr>
+        <tr><td><code>xdm.source.user.username</code></td><td>String</td><td>Originating user</td><td>jsmith@corp.com</td></tr>
+        <tr><td><code>xdm.source.host.hostname</code></td><td>String</td><td>Source hostname</td><td>WS-SALES-042</td></tr>
+        <tr><td><code>xdm.target.ipv4</code></td><td>IP</td><td>Destination IPv4</td><td>8.8.8.8</td></tr>
+        <tr><td><code>xdm.target.port</code></td><td>Integer</td><td>Destination port</td><td>443</td></tr>
+        <tr><td><code>xdm.target.file.filename</code></td><td>String</td><td>Target file name</td><td>malware.exe</td></tr>
+        <tr><td><code>xdm.target.process.name</code></td><td>String</td><td>Process name</td><td>cmd.exe</td></tr>
+        <tr><td><code>xdm.network.application_protocol</code></td><td>ENUM</td><td>App-layer protocol</td><td>HTTPS, DNS, SMB</td></tr>
+        <tr><td><code>xdm.alert.severity</code></td><td>String</td><td>Alert severity</td><td>HIGH, MEDIUM, LOW</td></tr>
+        <tr><td><code>_time</code></td><td>Timestamp</td><td>Event timestamp (mandatory)</td><td>2024-01-15T14:32:01Z</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout callout-danger">
+    <div class="callout-icon">🚨</div>
+    <p><strong>Critical:</strong> <code>_time</code> is mandatory in every Parsing Rule. If null or invalid, XSIAM falls back to <code>_insert_time</code> (ingestion time). This corrupts time-based correlation and detection rules. Always explicitly parse and set <code>_time</code>.</p>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 12-15: LOG EXAMPLES
+===================================================================== -->
+<div class="section" id="examples">
+  <div class="section-header">
+    <span class="section-num">12–15</span>
+    <h2>Parsing Examples — Raw to XDM</h2>
+  </div>
+
+  <h3>Example 1: PANW NGFW Traffic Log (CSV Syslog)</h3>
+
+  <p><strong>Stage 1 – Raw Log:</strong></p>
+  <pre>Nov 15 09:23:44 fw-core-01 1,2024/01/15 09:23:44,013201017916,TRAFFIC,end,2049,
+2024/01/15 09:23:44,10.10.5.42,8.8.8.8,203.0.113.5,8.8.8.8,allow-internet,
+jsmith,vpn-users,ssl,vsys1,trust,untrust,ethernet1/1,ethernet1/2,forward-to-siem,
+2024/01/15 09:23:45,12345,1,56789,443,0,0,0x40,tcp,allow,15620,12,15608,
+0,2024/01/15 09:23:42,2,any,0,45678901,0x0,United States,0,4,0,aged-out,35,0,0,0,,fw-core-01,from-policy</pre>
+
+  <p><strong>Stage 2 – After INGEST transformation (field extraction):</strong></p>
+  <pre><span class="cmt">Fields extracted in panw_ngfw_raw dataset:</span>
+log_type        = "TRAFFIC"
+subtype         = "end"
+src_ip          = "10.10.5.42"
+dst_ip          = "8.8.8.8"
+nat_src_ip      = "203.0.113.5"
+src_user        = "jsmith"
+application     = "ssl"
+action          = "allow"
+bytes_sent      = 12
+bytes_received  = 15608
+dst_port        = 443
+protocol        = "tcp"
+session_end_reason = "aged-out"
+_time           = 2024-01-15T09:23:44Z</pre>
+
+  <p><strong>Stage 3 – After MODEL (XDM Mapping):</strong></p>
+  <pre><span class="field">xdm.source.ipv4</span>              = "10.10.5.42"
+<span class="field">xdm.source.user.username</span>     = "jsmith"
+<span class="field">xdm.target.ipv4</span>              = "8.8.8.8"
+<span class="field">xdm.target.port</span>              = 443
+<span class="field">xdm.network.application_protocol</span> = "SSL"
+<span class="field">xdm.network.sent_bytes</span>       = 12
+<span class="field">xdm.network.received_bytes</span>   = 15608
+<span class="field">xdm.event.type</span>               = "NETWORK"
+<span class="field">xdm.event.outcome</span>            = "SUCCESS"
+<span class="field">xdm.observer.name</span>            = "fw-core-01"</pre>
+
+  <h3>Example 2: AWS CloudTrail (JSON)</h3>
+  <pre><span class="cmt">-- Raw JSON log</span>
+{
+  <span class="str">"eventTime"</span>: <span class="str">"2024-01-15T14:22:33Z"</span>,
+  <span class="str">"eventName"</span>: <span class="str">"ConsoleLogin"</span>,
+  <span class="str">"sourceIPAddress"</span>: <span class="str">"192.168.1.100"</span>,
+  <span class="str">"userIdentity"</span>: {
+    <span class="str">"type"</span>: <span class="str">"IAMUser"</span>,
+    <span class="str">"userName"</span>: <span class="str">"alice"</span>,
+    <span class="str">"accountId"</span>: <span class="str">"123456789012"</span>
+  },
+  <span class="str">"responseElements"</span>: { <span class="str">"ConsoleLogin"</span>: <span class="str">"Success"</span> },
+  <span class="str">"awsRegion"</span>: <span class="str">"us-east-1"</span>,
+  <span class="str">"userAgent"</span>: <span class="str">"Mozilla/5.0..."</span>
+}</pre>
+
+  <pre><span class="cmt">-- INGEST rule for CloudTrail</span>
+<span class="kw">[INGEST:</span><span class="field">vendor</span>=<span class="str">"amazon"</span>, <span class="field">product</span>=<span class="str">"cloudtrail"</span>,
+        <span class="field">target_dataset</span>=<span class="str">"aws_cloudtrail_raw"</span>, <span class="field">no_hit</span>=keep<span class="kw">]</span>
+<span class="fn">alter</span> _time        = <span class="fn">parse_timestamp</span>(<span class="str">"%Y-%m-%dT%H:%M:%SZ"</span>,
+                       <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.eventTime"</span>))
+| <span class="fn">alter</span> event_name   = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.eventName"</span>)
+| <span class="fn">alter</span> src_ip       = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.sourceIPAddress"</span>)
+| <span class="fn">alter</span> username     = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.userIdentity.userName"</span>)
+| <span class="fn">alter</span> outcome      = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.responseElements.ConsoleLogin"</span>)
+| <span class="fn">alter</span> region       = <span class="fn">json_extract_scalar</span>(_raw_log, <span class="str">"$.awsRegion"</span>);
+
+<span class="cmt">-- MODEL rule</span>
+<span class="kw">[MODEL:</span><span class="field">dataset</span>=<span class="str">"aws_cloudtrail_raw"</span><span class="kw">]</span>
+<span class="fn">alter</span> <span class="field">xdm.source.ipv4</span>          = src_ip
+| <span class="fn">alter</span> <span class="field">xdm.source.user.username</span> = username
+| <span class="fn">alter</span> <span class="field">xdm.event.type</span>          = <span class="str">"AUDIT"</span>
+| <span class="fn">alter</span> <span class="field">xdm.event.outcome</span>       = <span class="fn">if</span>(outcome = <span class="str">"Success"</span>, <span class="str">"SUCCESS"</span>, <span class="str">"FAILED"</span>)
+| <span class="fn">alter</span> <span class="field">xdm.event.operation_sub_type</span> = event_name
+| <span class="fn">alter</span> <span class="field">xdm.cloud.region</span>        = region;</pre>
+
+  <h3>Example 3: CEF Log</h3>
+  <pre><span class="cmt">-- Raw CEF event</span>
+CEF:0|Check Point|VPN-1 &amp; FireWall-1|R81.10|Network Connection|Blocked Connection|7|
+src=10.5.5.10 dst=198.51.100.22 spt=52345 dpt=23 proto=TCP act=Drop
+msg=Telnet connection blocked by policy
+
+<span class="cmt">-- CEF header fields (auto-extracted by XSIAM CEF parser):</span>
+cef_version   = 0
+deviceVendor  = "Check Point"
+deviceProduct = "VPN-1 &amp; FireWall-1"
+deviceVersion = "R81.10"
+signatureId   = "Network Connection"
+name          = "Blocked Connection"
+severity      = 7
+
+<span class="cmt">-- CEF extension fields (key=value pairs):</span>
+src    = "10.5.5.10"
+dst    = "198.51.100.22"
+spt    = 52345
+dpt    = 23
+proto  = "TCP"
+act    = "Drop"
+msg    = "Telnet connection blocked by policy"
+
+<span class="cmt">-- XDM Mapping output:</span>
+<span class="field">xdm.source.ipv4</span>   = "10.5.5.10"
+<span class="field">xdm.source.port</span>   = 52345
+<span class="field">xdm.target.ipv4</span>   = "198.51.100.22"
+<span class="field">xdm.target.port</span>   = 23
+<span class="field">xdm.event.outcome</span> = "FAILED"
+<span class="field">xdm.alert.severity</span> = "HIGH"   <span class="cmt">-- CEF severity 7 mapped to HIGH</span>
+<span class="field">xdm.observer.vendor</span> = "Check Point"</pre>
+</div>
+
+<!-- =====================================================================
+     SECTION 17-18: TESTING & TROUBLESHOOTING
+===================================================================== -->
+<div class="section" id="troubleshooting">
+  <div class="section-header">
+    <span class="section-num">17–18</span>
+    <h2>Parser Testing & Troubleshooting</h2>
+  </div>
+
+  <h3>Parser Testing — Simulate View</h3>
+  <p>Navigate to <strong>Settings → Configurations → Data Management → Parsing Rules → Simulate</strong>.</p>
+  <ul>
+    <li>Select up to 5 sample logs per Vendor/Product from XQL Samples</li>
+    <li>Review the <strong>Logs Output</strong> table — Dataset, Vendor, Product, Output Logs, Input Logs columns</li>
+    <li>Right-click any output log → <strong>Show diff</strong> between Input and Output</li>
+    <li>No output + "No output logs" message = rule not matching the selected sample</li>
+    <li>No output + error message = compilation or runtime error</li>
+  </ul>
+
+  <h3>Troubleshooting Decision Tree</h3>
+  <div class="arch">
+  DATA NOT APPEARING IN SEARCH?
+  │
+  ├── Check: Is data arriving at Cortex at all?
+  │     │
+  │     ├── NO  → Check Broker VM connectivity, syslog port, API key
+  │     │         Query: dataset=xdr_data | filter _vendor="acme" | limit 5
+  │     │
+  │     └── YES → Check: Is data in raw dataset?
+  │                 │
+  │                 ├── YES → Parsing rules not matching
+  │                 │         Check: parsing_rules_errors dataset
+  │                 │         Check: Simulate view with actual log sample
+  │                 │         Common causes: wrong vendor/product binding,
+  │                 │                        regex not matching log format
+  │                 │
+  │                 └── NO  → Dataset identification failure
+  │                           Check: collection config vendor/product tags
+  │                           Check: Broker VM applet configuration
+
+  FIELDS ARE EMPTY AFTER PARSING?
+  │
+  ├── json_extract_scalar path wrong → test path against actual JSON
+  ├── regex not anchored → unanchored regex matches partial strings silently
+  ├── Field name case mismatch → INGEST is case-sensitive for field values
+  │   (use: config case_sensitive = false if needed)
+  └── Type mismatch → to_integer() failing on non-numeric → Runtime Error
+                      check parsing_rules_errors for Runtime Error type
+
+  _TIME IS WRONG / MISSING?
+  │
+  ├── parse_timestamp format string doesn't match log format
+  ├── Timezone not accounted for → add timezone offset handling
+  └── Field is null → falls back to _insert_time (ingestion time, not event time)</div>
+
+  <h3>Key Diagnostic Queries</h3>
+  <pre><span class="cmt">-- Find all parsing errors in the last 24 hours</span>
+<span class="kw">dataset</span> = parsing_rules_errors
+| <span class="fn">filter</span> _time > <span class="fn">now</span>() - 86400
+| <span class="fn">fields</span> _time, vendor, product, error_type, error_description, _raw_log
+| <span class="fn">sort</span> desc _time
+| <span class="fn">limit</span> 100
+
+<span class="cmt">-- Find logs in raw dataset that have no parsed fields (no_hit=keep records)</span>
+<span class="kw">dataset</span> = panw_ngfw_raw
+| <span class="fn">filter</span> src_ip = null <span class="kw">and</span> dst_ip = null
+| <span class="fn">limit</span> 20
+
+<span class="cmt">-- Verify XDM mapping is working</span>
+<span class="kw">dataset</span> = xdr_data
+| <span class="fn">filter</span> <span class="field">xdm.source.ipv4</span> != null
+| <span class="fn">comp</span> count() <span class="kw">as</span> event_count <span class="kw">by</span> <span class="field">xdm.event.type</span>
+| <span class="fn">sort</span> desc event_count</pre>
+
+  <h3>Error Types Reference</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Error Type</th><th>Cause</th><th>Fix</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Compilation Error</strong></td><td>Invalid XQL syntax, bad regex, wrong function args</td><td>Check editor error highlight; fix syntax; test in Simulate</td></tr>
+        <tr><td><strong>Data Format Error</strong></td><td>Rule expects CEF but receives JSON/TEXT</td><td>Verify collection method sends correct format; update rule format expectations</td></tr>
+        <tr><td><strong>Runtime Error</strong></td><td>Type mismatch at execution (e.g., adding string to number)</td><td>Add type guards: <code>filter field != null | alter x = to_integer(field)</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 20: PARSING VS NORMALIZATION VS ENRICHMENT TABLE
+===================================================================== -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-num">20</span>
+    <h2>Parsing vs Normalization vs Enrichment vs Detection</h2>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Phase</th><th>What it Does</th><th>Input</th><th>Output</th><th>XSIAM Mechanism</th><th>Mandatory?</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Parsing</strong></td><td>Extract vendor-specific fields from raw bytes</td><td>_raw_log</td><td>Named fields in dataset</td><td>INGEST rules (XQLp)</td><td><span class="tag-yes">YES</span></td></tr>
+        <tr><td><strong>Normalization</strong></td><td>Map vendor fields to universal XDM schema</td><td>Dataset fields</td><td>xdm.* fields</td><td>MODEL rules (XQLm)</td><td><span class="tag-yes">YES</span> (for XDM queries)</td></tr>
+        <tr><td><strong>Enrichment</strong></td><td>Add context (geo-IP, threat intel, user)</td><td>XDM fields</td><td>Augmented XDM fields</td><td>Automatic (Enterprise Plus)</td><td><span class="tag-opt">Optional</span></td></tr>
+        <tr><td><strong>Correlation</strong></td><td>Match sequences of events to detect threats</td><td>XDM fields</td><td>Alerts</td><td>XSIAM Correlation Rules (XQL)</td><td><span class="tag-opt">Optional</span></td></tr>
+        <tr><td><strong>Detection (Analytics)</strong></td><td>ML-based behavioral anomaly detection</td><td>XDM fields over time</td><td>Analytics Alerts</td><td>XSIAM Analytics Engine (UEBA)</td><td><span class="tag-opt">Optional</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 24-25: BEST PRACTICES & COMMON MISTAKES
+===================================================================== -->
+<div class="section" id="bestpractices">
+  <div class="section-header">
+    <span class="section-num">24–25</span>
+    <h2>Best Practices & Common Mistakes</h2>
+  </div>
+
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 24px;">
+    <div>
+      <h3 style="color: var(--accent4);">✅ Best Practices</h3>
+      <ul>
+        <li><strong>Native parsers first</strong> — always check Marketplace before writing custom rules</li>
+        <li><strong>Explicit _time</strong> — always parse and set <code>_time</code> from event timestamp, not insert time</li>
+        <li><strong>Single INGEST group per vendor/product</strong> — multiple INGEST sections with the same vendor/product/dataset can cause duplicate ingestion</li>
+        <li><strong>Use CONST for repeated values</strong> — avoids typos and eases updates</li>
+        <li><strong>Use RULE sections</strong> — modularize shared logic; improve readability</li>
+        <li><strong>Use EXTEND over override</strong> — chain logic onto default rules without losing Marketplace updates</li>
+        <li><strong>Minimize fields ingested</strong> — use <code>fields</code> stage to select only needed fields, reducing storage cost</li>
+        <li><strong>Test in Simulate before saving</strong> — validate against real log samples</li>
+        <li><strong>Use <code>no_hit=drop</code> deliberately</strong> — only when you're certain ALL logs of that product should match a rule</li>
+        <li><strong>Document custom parsers</strong> — include comments, owner, version, and linked Jira ticket</li>
+        <li><strong>Regression test after Content Pack updates</strong> — verify default rule changes don't break your EXTENDs</li>
+        <li><strong>Avoid <code>alter</code>/<code>fields</code> in COLLECT rules</strong> for Analytics-enabled vendors</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="color: var(--danger);">❌ Common Mistakes</h3>
+      <ul>
+        <li><strong>Missing _time</strong> — correlation rules fail silently; event timestamps are wrong</li>
+        <li><strong>Wrong dataset name</strong> — logs land in wrong dataset; queries miss data</li>
+        <li><strong>Multiple INGEST sections for same vendor/product</strong> — causes duplicate log ingestion</li>
+        <li><strong>Unanchored regex</strong> — partial matches extract garbage values</li>
+        <li><strong>Incorrect type mapping</strong> — passing a string to <code>xdm.target.port</code> (expects integer) causes Runtime Errors</li>
+        <li><strong>Assuming firewall-like rule evaluation</strong> — ALL INGEST rules are evaluated independently; no early-exit</li>
+        <li><strong>Overriding default MODEL rules</strong> — you lose automatic Marketplace updates forever for that dataset</li>
+        <li><strong>Recursive CONST</strong> — <code>CONST_B = $CONST_A</code> will not compile</li>
+        <li><strong>Using column names as CONST values</strong> — CONSTs replace values only, not field identifiers</li>
+        <li><strong>Forgetting <code>ingestnull=false</code></strong> — null fields still ingested by default, increasing storage</li>
+        <li><strong>Using <code>alter</code>/<code>fields</code> in COLLECT for Analytics vendors</strong> — disrupts the Analytics Engine</li>
+        <li><strong>Not testing after Update Pack deployment</strong> — new default rules may conflict with existing EXTENDs</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 26: SIEM COMPARISON
+===================================================================== -->
+<div class="section" id="comparison">
+  <div class="section-header">
+    <span class="section-num">26</span>
+    <h2>XSIAM Parsing vs Other SIEMs</h2>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Dimension</th><th>Cortex XSIAM</th><th>Splunk</th><th>QRadar</th><th>Microsoft Sentinel</th><th>ArcSight</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Parser Language</strong></td><td>XQL / XQLp / XQLm</td><td>SPL + regex/SEDCMD</td><td>DSM Editor / RegEx</td><td>KQL + Functions</td><td>FlexConnector / ArcSight Rules</td></tr>
+        <tr><td><strong>Parse-at-index?</strong></td><td>At ingestion (cloud pipeline)</td><td>At search time (field extraction)</td><td>At ingestion (DSM)</td><td>Primarily at query time</td><td>At collection (SmartConnector)</td></tr>
+        <tr><td><strong>Universal Schema</strong></td><td>XDM (cross-vendor, enforced)</td><td>CIM (optional add-on)</td><td>QNI (partial)</td><td>ASIM (optional normalization layers)</td><td>CEF (transport format)</td></tr>
+        <tr><td><strong>Update Mechanism</strong></td><td>Marketplace Content Packs (automated)</td><td>Splunk Add-ons (manual install)</td><td>DSM Auto-Update</td><td>Content Hub Solutions</td><td>SmartConnector Updates</td></tr>
+        <tr><td><strong>Custom Parser Complexity</strong></td><td>Medium — XQL-based, editor with Simulate</td><td>High — regex heavy, props/transforms.conf</td><td>High — GUI + regex</td><td>Medium — KQL parsers</td><td>Very High — FlexConnector XML</td></tr>
+        <tr><td><strong>Testing Built-in?</strong></td><td>YES — Simulate view</td><td>Partial — event search debugging</td><td>DSM Testing Tool</td><td>Limited</td><td>SmartConnector Debug Mode</td></tr>
+        <tr><td><strong>Where Parsing Runs</strong></td><td>Cortex Cloud Pipeline</td><td>Indexer tier</td><td>Event Processor</td><td>Azure cloud</td><td>SmartConnector (on-prem)</td></tr>
+        <tr><td><strong>Pre-filter at collector?</strong></td><td>YES — COLLECT rules on Broker VM</td><td>Splunk HF (Heavy Forwarder)</td><td>Custom DSM filter</td><td>DCR Transformations</td><td>FlexConnector filter</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 29: INTERVIEW Q&A
+===================================================================== -->
+<div class="section" id="interview">
+  <div class="section-header">
+    <span class="section-num">29</span>
+    <h2>Advanced Interview Questions & Answers</h2>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">Where exactly does parsing occur in Cortex XSIAM — on the Broker VM or in the cloud?</div>
+    <div class="qa-a">Parsing occurs exclusively in the Cortex Cloud Data Pipeline. The Broker VM is responsible only for log collection, optional pre-filtering via COLLECT rules, compression, and secure forwarding. INGEST rules (transformation), MODEL rules (XDM mapping), and enrichment all run in the cloud after raw logs are received.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What is the difference between an INGEST rule and a MODEL rule?</div>
+    <div class="qa-a">INGEST rules transform raw log bytes into structured vendor-specific fields and write results to a target dataset. MODEL rules take those dataset fields and normalize them into the XDM universal schema using dot-notation fields like <code>xdm.source.ipv4</code>. INGEST uses XQLp (full XQL + parsing extensions). MODEL uses XQLm (restricted to <code>alter</code> and <code>filter</code> stages only).</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What happens if no INGEST rule matches a log and no_hit=keep is set?</div>
+    <div class="qa-a">The log is inserted into the target dataset once, with every field set to NULL except <code>_raw_log</code>, which holds the original raw log bytes. This preserves the data for forensic purposes but makes it invisible to XDM queries and correlation rules that depend on parsed fields.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">Are INGEST rules evaluated like firewall rules (first-match-wins) or are they all evaluated?</div>
+    <div class="qa-a">All INGEST rules within a group are evaluated independently. There is no first-match-wins behavior. A single log can match multiple rules and be ingested multiple times into the same dataset. This is a critical architectural difference from firewall policies and requires careful filtering to avoid duplicate data.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What is the purpose of the COLLECT section and on what hardware does it run?</div>
+    <div class="qa-a">The COLLECT section enables pre-ingestion data reduction at the Broker VM. It can filter and drop unwanted logs before they are sent to the Cortex cloud, reducing ingestion costs and bandwidth. It runs on the Broker VM itself, which requires a minimum of 8 CPU cores, 8GB RAM, and 512GB disk. Maximum throughput is 10K EPS per core.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What is the EXTEND section and when would you use it instead of overriding a default rule?</div>
+    <div class="qa-a">EXTEND chains additional XQL logic onto the end of an existing default RULE from a Marketplace Content Pack, without overriding it. You use EXTEND when you want to add custom field extraction or filtering on top of the default parsing logic while still receiving Marketplace updates to the base rule. If you override with RULE, you lose all future Marketplace updates for that rule. A rule can only be EXTENDed once, and CONST values from Default Rules cannot be used in EXTEND sections.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What happens to _time if your parse_timestamp() call fails or returns null?</div>
+    <div class="qa-a">XSIAM falls back to <code>_insert_time</code> (the time the log was received by the cloud pipeline). This is problematic for correlation rules, time-based alerts, and dashboards because event timestamps no longer reflect when the event actually occurred. Always validate your timestamp format strings against real log samples.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">You have a log source not supported by any Marketplace Content Pack. What is your implementation workflow?</div>
+    <div class="qa-a">1) Configure collection (Broker VM applet or HTTPS Collector) with the correct vendor/product metadata. 2) Confirm raw logs appear in <code>&lt;vendor&gt;_&lt;product&gt;_raw</code>. 3) Write a custom INGEST rule targeting a named dataset, using XQL to extract fields and parse _time. 4) Write a MODEL rule mapping extracted fields to xdm.* schema. 5) Test in the Simulate view against sample logs. 6) Save and validate in XQL Search. 7) Document the parser with owner and version.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">Why might alter and fields stages in COLLECT rules be dangerous for certain vendors?</div>
+    <div class="qa-a">For vendors with Normalized Log Visibility (used by the Analytics Engine), the Broker VM's COLLECT rules run before cloud processing. If <code>alter</code> or <code>fields</code> stages modify the log structure, the Broker VM converts the raw log to JSON format. This can change log size (increasing it) and can alter field structure in ways that disrupt the Analytics Engine's baseline expectations. Use COLLECT rules with only <code>filter</code>/<code>drop</code> for Analytics-enabled vendors.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What dataset contains all parsing and XDM compilation errors, and what error types are recorded there?</div>
+    <div class="qa-a">The <code>parsing_rules_errors</code> dataset contains all errors. Three error types are recorded: Compilation Errors (invalid syntax, bad regex, wrong function parameters — caught before execution), Data Format Errors (CEF/LEEF/JSON format mismatch with actual log content), and Runtime Errors (execution-time failures like type mismatches, e.g., adding a string to a number).</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">How do you override the default raw dataset behavior for a vendor/product?</div>
+    <div class="qa-a">Create an INGEST section that explicitly targets the raw dataset: <code>[ingest:vendor=panw, product=ngfw, target_dataset=panw_ngfw_raw] filter ... | alter ...;</code>. This overrides the automatic behavior that stores all raw logs in the raw dataset, allowing you to apply filtering logic to what gets stored there.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">What are the XQLm restrictions in MODEL sections compared to full XQL used in INGEST?</div>
+    <div class="qa-a">MODEL sections use XQLm — a restricted subset. Only <code>alter</code>, <code>filter</code>, and <code>call</code> stages are permitted. No output stages, no <code>join</code>, no <code>fields</code>, no <code>drop</code>, no aggregation. <code>XDM_ALIAS</code> cannot be used in rules (only in queries). Every model definition must end with a semicolon. You cannot call a Default Rules RULE section from User Defined MODEL rules.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">A detection engineer complains that a correlation rule for "failed logins from external IPs" is generating no alerts despite confirmed failed login events. How do you investigate?</div>
+    <div class="qa-a">1) Query the raw dataset to confirm events are being ingested. 2) Check <code>parsing_rules_errors</code> for errors on that vendor/product. 3) Query the target dataset to verify <code>_time</code> is correctly set and within the correlation window. 4) Check that <code>xdm.source.ipv4</code> and <code>xdm.event.outcome</code> are populated — query the XDM dataset directly. 5) Verify the MODEL rule for that dataset is active and not disabled (check Notification Center and Management Audit Logs). 6) Test the correlation rule's XQL query manually in XQL Search.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">How does enrichment work in XSIAM and what is its timing relative to parsing?</div>
+    <div class="qa-a">Enrichment is an Enterprise Plus feature that runs after XDM mapping and before final indexing. It automatically augments XDM fields: geo-IP data is added to <code>xdm.source.ipv4</code>/<code>xdm.target.ipv4</code>, user data is normalized, and DSS context is added if available. Enrichment is calculated once at ingestion time and saved — it is not recalculated at query time. This means geo-IP data reflects the location at time of ingestion, not at time of query.</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-q">In an MSSP multi-tenant environment, how would you manage parser versioning and change control?</div>
+    <div class="qa-a">Maintain parser code in version control (Git). Use tenant-specific named datasets with clear naming conventions (e.g., <code>tenant_a_vendor_product_raw</code>). Implement a staging tenant for parser testing before production deployment. Document Content Pack versions pinned per tenant. When updating Content Packs, test EXTEND sections still function correctly since base rules may change. Maintain rollback procedures — save pre-update parser snapshots. Use Management Audit Logs to track all parser changes with timestamps and authors.</div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 31: QUIZ
+===================================================================== -->
+<div class="section" id="quiz">
+  <div class="section-header">
+    <span class="section-num">31</span>
+    <h2>Technical Quiz — 15 Questions</h2>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q1</span> Where does the INGEST rule execute in the XSIAM architecture?</div>
+    <div class="quiz-a">In the Cortex Cloud Data Pipeline — not on the Broker VM and not on the log source. Parsing happens in the cloud after raw logs are received.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q2</span> What is the mandatory section in a Parsing Rules file? What happens without it?</div>
+    <div class="quiz-a">The INGEST section is mandatory. A Parsing Rules file with no INGEST sections generates zero parsing rules — no data transformation occurs.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q3</span> INGEST rules with the same vendor, product, and dataset — are they evaluated in sequence (first match wins) or independently?</div>
+    <div class="quiz-a">Independently. All matching INGEST rules are evaluated, and a log can be written to the dataset multiple times if it matches multiple rules. This is unlike firewall policy evaluation.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q4</span> What XQL stages are permitted in MODEL sections (XQLm)?</div>
+    <div class="quiz-a">Only alter, filter, and call. No output stages, no join, no aggregation, no drop, no fields stage.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q5</span> What dataset stores all parsing and XDM compilation errors?</div>
+    <div class="quiz-a">The parsing_rules_errors dataset.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q6</span> What is the naming convention for raw datasets in XSIAM?</div>
+    <div class="quiz-a">&lt;vendor&gt;_&lt;product&gt;_raw — for example, panw_ngfw_raw, msft_o365_raw, aws_cloudtrail_raw.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q7</span> You write a COLLECT rule with no_hit=drop. A log arrives that doesn't match any COLLECT rule condition for that vendor/product. Is it forwarded to the cloud?</div>
+    <div class="quiz-a">Yes — COLLECT no_hit=drop only applies when the event matches the vendor/product but fails the filter criteria. If the event doesn't match any product/vendor for a defined COLLECT rule at all, it is passed to the Cortex XSIAM server.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q8</span> What does the drop stage do in an INGEST rule, and where must it appear?</div>
+    <div class="quiz-a">The drop stage discards every log entry that meets its condition (it is a negative filter — opposite of filter). It must appear last in a statement — no other XQLp stages can follow drop.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q9</span> What is the difference between using EXTEND vs overriding a default RULE with a custom RULE?</div>
+    <div class="quiz-a">EXTEND chains logic onto the end of the default rule — the default runs first, then your EXTEND runs. The original default rule continues to receive Marketplace updates. If you override with a custom RULE, you lose all future Marketplace updates for that rule permanently.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q10</span> What is _time and what happens if it's null or invalid?</div>
+    <div class="quiz-a">_time is the mandatory event timestamp field. If null or invalid, XSIAM uses _insert_time (when the log was received by the cloud) instead, corrupting event timing for correlation, detection, and dashboards.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q11</span> Can a CONST section reference another CONST value?</div>
+    <div class="quiz-a">No. Recursive CONSTs (CONST_B = $CONST_A) will not compile. Only quoted strings and integer literal values are valid CONST definitions.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q12</span> What are the three types of parsing errors captured in parsing_rules_errors?</div>
+    <div class="quiz-a">Compilation Errors (syntax/invalid params), Data Format Errors (expected CEF but received JSON/TEXT), and Runtime Errors (type mismatch during execution).</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q13</span> Which section separator character is used to define multiple rules in a single INGEST section?</div>
+    <div class="quiz-a">A semicolon (;). Each statement separated by a semicolon creates a distinct Parsing Rule within the same group.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q14</span> What minimum hardware is required on a Broker VM to run COLLECT rules?</div>
+    <div class="quiz-a">8-core processor, 8GB RAM, 512GB disk. Maximum 10,000 EPS per core.</div>
+  </div>
+
+  <div class="quiz-item">
+    <div class="quiz-q"><span>Q15</span> If you override a default Data Model mapping in the User Defined Rules editor, what is the consequence?</div>
+    <div class="quiz-a">You will no longer receive Marketplace updates for that Data Model mapping. Your custom mapping takes precedence permanently until you manually remove or update it.</div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     SECTION 30: SESSION SUMMARY
+===================================================================== -->
+<div class="section" id="summary">
+  <div class="section-header">
+    <span class="section-num">30</span>
+    <h2>Session Summary</h2>
+  </div>
+
+  <div class="summary-grid">
+    <div class="summary-card">
+      <h4>Where Parsing Happens</h4>
+      <p>Exclusively in the Cortex Cloud Data Pipeline. NOT on log sources. NOT on the Broker VM (Broker VM only runs optional COLLECT pre-filters).</p>
+    </div>
+    <div class="summary-card">
+      <h4>Why XDM Matters</h4>
+      <p>XDM is the universal cross-vendor schema that enables correlation rules, analytics, hunting, and dashboards to work identically regardless of log source. Without XDM mapping, every vendor is an island.</p>
+    </div>
+    <div class="summary-card">
+      <h4>Transformation vs Modeling</h4>
+      <p>INGEST rules transform raw bytes → vendor fields in a dataset (full XQLp). MODEL rules normalize dataset fields → xdm.* schema (restricted XQLm). Both are mandatory for full functionality.</p>
+    </div>
+    <div class="summary-card">
+      <h4>EXTEND vs Override</h4>
+      <p>Use EXTEND to chain logic onto default rules while preserving Marketplace updates. Only override when fundamental changes to default parsing logic are required — and accept you lose future updates.</p>
+    </div>
+    <div class="summary-card">
+      <h4>Troubleshooting Approach</h4>
+      <p>1) Check raw dataset for data arrival. 2) Query parsing_rules_errors. 3) Use Simulate view with real log samples. 4) Verify _time, field types, and XDM mapping. 5) Check Management Audit Log for disabled rules.</p>
+    </div>
+    <div class="summary-card">
+      <h4>Top Best Practices</h4>
+      <p>Native parsers first. Always set _time explicitly. One INGEST group per vendor/product. Use EXTEND not override. Test in Simulate. Regression test after Content Pack updates.</p>
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-icon">📚</div>
+    <p><strong>Recommended Documentation:</strong> docs.paloaltonetworks.com/cortex/cortex-xsiam — navigate to <em>Ingest and Manage Data → Parsing Rules</em> and <em>Ingest and Manage Data → Data Model Rules</em> for the authoritative XDM Schema Reference, Marketplace integrations catalog, and XQL Language Reference Guide. The Cortex Data Model Schema Guide provides the complete list of auto-enriched fields available under Enterprise Plus.</p>
+  </div>
+</div>
+
+</div><!-- end container -->
+
+<footer>
+  Cortex XSIAM Parsing Architecture Deep-Dive · Senior Architect Level · Based on Official Palo Alto Networks Documentation
+</footer>
+
+</body>
+</html>
